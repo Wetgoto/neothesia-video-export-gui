@@ -31,7 +31,6 @@ Neothesia 的 wgpu 回读缓冲区要求宽度是 64 的倍数，所以 `800*600
 ## 环境要求
 
 - Windows 10 / 11 x64
-- [.NET 10 SDK](https://dotnet.microsoft.com/download)（构建）；运行需要 .NET 10 Desktop Runtime
 - 支持 NVENC 的 NVIDIA 显卡（`h.265`、`h.264` 和 `Quicktime`）
 - 下文列出的 Neothesia CLI 和 FFmpeg 工具
 
