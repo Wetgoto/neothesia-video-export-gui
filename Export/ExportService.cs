@@ -23,7 +23,11 @@ public sealed class ExportService
         IProgress<ExportProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(options);
+        if (options == null)
+        {
+            throw new ArgumentNullException(nameof(options));
+        }
+
         ValidateOptions(options);
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -43,12 +47,26 @@ public sealed class ExportService
             string outputDirectory = Path.GetDirectoryName(outputPath) ?? Environment.CurrentDirectory;
             Directory.CreateDirectory(outputDirectory);
 
-            string token = Guid.NewGuid().ToString("N")[..8];
+            string token = Guid.NewGuid().ToString("N").Substring(0, 8);
             string baseName = Path.GetFileNameWithoutExtension(outputPath);
             renderTempPath = Path.Combine(outputDirectory, $".{baseName}.{token}.render.mp4");
 
-            string cliPath = ToolLocator.FindNeothesiaCli(options.Codec, options.ToolsDirectory);
-            string searchPath = ToolLocator.GetRuntimeSearchPath(options.ToolsDirectory, cliPath);
+            string? toolsDirectory = options.ToolsDirectory;
+            if (string.IsNullOrWhiteSpace(toolsDirectory))
+            {
+                progress?.Report(new ExportProgress
+                {
+                    Stage = ExportStage.Preparing,
+                    Message = "正在准备内置组件…"
+                });
+
+                toolsDirectory = await Task.Run(
+                    () => EmbeddedTools.EnsureExtracted(cancellationToken),
+                    cancellationToken).ConfigureAwait(false);
+            }
+
+            string cliPath = ToolLocator.FindNeothesiaCli(options.Codec, toolsDirectory);
+            string searchPath = ToolLocator.GetRuntimeSearchPath(toolsDirectory, cliPath);
 
             progress?.Report(new ExportProgress
             {
@@ -67,13 +85,13 @@ public sealed class ExportService
                     progress?.Report(new ExportProgress
                     {
                         Stage = ExportStage.Rendering,
-                        Percent = Math.Clamp(percent, 0, 100),
+                        Percent = ClampPercent(percent),
                         Message = line.Trim()
                     });
                     return;
                 }
 
-                if (!renderStarted && line.Contains("Encoding started", StringComparison.OrdinalIgnoreCase))
+                if (!renderStarted && line.IndexOf("Encoding started", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     renderStarted = true;
                     progress?.Report(new ExportProgress
@@ -126,12 +144,12 @@ public sealed class ExportService
 
             if (!hasAudio && !quickTime)
             {
-                File.Move(renderTempPath, outputPath, overwrite: true);
+                MoveFileReplacing(renderTempPath, outputPath);
                 renderTempPath = null;
             }
             else
             {
-                string ffmpegPath = ToolLocator.FindFfmpeg(options.ToolsDirectory);
+                string ffmpegPath = ToolLocator.FindFfmpeg(toolsDirectory);
                 muxTempPath = Path.Combine(outputDirectory, $".{baseName}.{token}.mux{outputExtension}");
 
                 var ffmpegError = new StringBuilder();
@@ -209,7 +227,7 @@ public sealed class ExportService
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
-                File.Move(muxTempPath, outputPath, overwrite: true);
+                MoveFileReplacing(muxTempPath, outputPath);
                 muxTempPath = null;
             }
 
@@ -252,7 +270,7 @@ public sealed class ExportService
         string detail = errorLog.Trim();
         if (detail.Length > 2_000)
         {
-            detail = detail[^2_000..];
+            detail = detail.Substring(detail.Length - 2_000);
         }
 
         // 0xC0000135 = STATUS_DLL_NOT_FOUND
@@ -288,6 +306,32 @@ public sealed class ExportService
         catch (UnauthorizedAccessException)
         {
         }
+    }
+
+    private static double ClampPercent(double value)
+    {
+        if (value < 0)
+        {
+            return 0;
+        }
+
+        if (value > 100)
+        {
+            return 100;
+        }
+
+        return value;
+    }
+
+    /// <summary>.NET Framework 的 File.Move 没有 overwrite 参数。</summary>
+    private static void MoveFileReplacing(string source, string destination)
+    {
+        if (File.Exists(destination))
+        {
+            File.Delete(destination);
+        }
+
+        File.Move(source, destination);
     }
 
     private static void ValidateOptions(ExportOptions options)

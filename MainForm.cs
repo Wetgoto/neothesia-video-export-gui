@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using PianoVideoExporter.Export;
@@ -10,6 +11,7 @@ public partial class MainForm : Form
         new(@"^\s*(\d+)\s*[*xX×]\s*(\d+)\s*$", RegexOptions.Compiled);
 
     private readonly ExportService _exportService = new();
+    private CancellationTokenSource? _exportCts;
     private bool _isExporting;
 
     public MainForm()
@@ -149,6 +151,8 @@ public partial class MainForm : Form
     {
         if (_isExporting)
         {
+            export.Enabled = false;
+            _exportCts?.Cancel();
             return;
         }
 
@@ -158,17 +162,43 @@ public partial class MainForm : Form
             return;
         }
 
+        _exportCts?.Dispose();
+        _exportCts = new CancellationTokenSource();
         _isExporting = true;
+        export.Text = "停止";
         SetBusy(true);
         progressBar1.Style = ProgressBarStyle.Continuous;
         progressBar1.Value = 0;
         toolStripStatusLabel1.Text = "准备导出…";
 
+        ExportResult? result = null;
+        Exception? error = null;
+        bool canceled = false;
+
         try
         {
             var progress = new Progress<ExportProgress>(UpdateExportProgress);
-            ExportResult result = await _exportService.ExportAsync(options, progress);
+            result = await _exportService.ExportAsync(options, progress, _exportCts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            canceled = true;
+        }
+        catch (Exception ex)
+        {
+            error = ex;
+        }
+        finally
+        {
+            _exportCts?.Dispose();
+            _exportCts = null;
+            _isExporting = false;
+            export.Text = "导出";
+            SetBusy(false);
+        }
 
+        if (result is not null)
+        {
             progressBar1.Style = ProgressBarStyle.Continuous;
             progressBar1.Value = 100;
             toolStripStatusLabel1.Text = "导出完成";
@@ -180,23 +210,24 @@ public partial class MainForm : Form
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
         }
-        catch (Exception ex)
+        else if (canceled)
+        {
+            progressBar1.Style = ProgressBarStyle.Continuous;
+            progressBar1.Value = 0;
+            toolStripStatusLabel1.Text = "已停止";
+        }
+        else if (error is not null)
         {
             progressBar1.Style = ProgressBarStyle.Continuous;
             progressBar1.Value = 0;
             toolStripStatusLabel1.Text = "导出失败";
-            MessageBox.Show(this, ex.Message, "导出失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-        finally
-        {
-            _isExporting = false;
-            SetBusy(false);
+            MessageBox.Show(this, error.Message, "导出失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 
     private void SetBusy(bool busy)
     {
-        export.Enabled = !busy;
+        export.Enabled = true;
         button1.Enabled = !busy;
         button2.Enabled = !busy;
         textBox1.Enabled = !busy;
@@ -217,14 +248,16 @@ public partial class MainForm : Form
             case ExportStage.Preparing:
                 progressBar1.Style = ProgressBarStyle.Continuous;
                 progressBar1.Value = 0;
-                toolStripStatusLabel1.Text = "准备导出…";
+                toolStripStatusLabel1.Text = string.IsNullOrWhiteSpace(progress.Message)
+                    ? "准备导出…"
+                    : progress.Message;
                 break;
 
             case ExportStage.Rendering:
                 if (progress.Percent is double percent)
                 {
                     progressBar1.Style = ProgressBarStyle.Continuous;
-                    progressBar1.Value = Math.Clamp((int)Math.Round(percent), 0, 100);
+                    progressBar1.Value = Math.Min(100, Math.Max(0, (int)Math.Round(percent)));
                     toolStripStatusLabel1.Text = $"正在渲染… {percent:0}%";
                 }
 
@@ -417,6 +450,18 @@ public partial class MainForm : Form
 
     private void linkLabel1_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
     {
-
+        try
+        {
+            linkLabel1.LinkVisited = true;
+            Process.Start(new ProcessStartInfo("https://github.com/Wetgoto/neothesia-video-export-gui")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "无法打开项目地址：" + ex.Message, "错误",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 }

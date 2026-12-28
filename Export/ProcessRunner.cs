@@ -6,10 +6,10 @@ namespace PianoVideoExporter.Export;
 
 internal sealed class ProcessRequest
 {
-    public required string FileName { get; init; }
-    public required IList<string> Arguments { get; init; }
-    public string? WorkingDirectory { get; init; }
-    public string? AdditionalSearchPath { get; init; }
+    public string FileName { get; set; } = string.Empty;
+    public IList<string> Arguments { get; set; } = new List<string>();
+    public string? WorkingDirectory { get; set; }
+    public string? AdditionalSearchPath { get; set; }
 }
 
 internal static class ProcessRunner
@@ -31,89 +31,138 @@ internal static class ProcessRunner
             RedirectStandardError = true,
             WorkingDirectory = request.WorkingDirectory ?? Path.GetDirectoryName(request.FileName) ?? Environment.CurrentDirectory,
             StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
+            StandardErrorEncoding = Encoding.UTF8,
+            Arguments = string.Join(" ", request.Arguments.Select(QuoteArgument))
         };
-
-        foreach (string argument in request.Arguments)
-        {
-            startInfo.ArgumentList.Add(argument);
-        }
 
         if (!string.IsNullOrWhiteSpace(request.AdditionalSearchPath))
         {
-            string existing = startInfo.Environment.TryGetValue("PATH", out string? path) && path is not null
-                ? path
-                : string.Empty;
-            startInfo.Environment["PATH"] = string.IsNullOrEmpty(existing)
+            string existing = startInfo.EnvironmentVariables["PATH"] ?? string.Empty;
+            startInfo.EnvironmentVariables["PATH"] = string.IsNullOrEmpty(existing)
                 ? request.AdditionalSearchPath
                 : request.AdditionalSearchPath + Path.PathSeparator + existing;
         }
 
-        using var process = new Process { StartInfo = startInfo };
-        process.OutputDataReceived += (_, e) =>
-        {
-            if (e.Data is not null)
-            {
-                onOutput?.Invoke(e.Data);
-            }
-        };
-        process.ErrorDataReceived += (_, e) =>
-        {
-            if (e.Data is not null)
-            {
-                onError?.Invoke(e.Data);
-            }
-        };
+        var exitSource = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        if (!process.Start())
+        using (var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true })
         {
-            throw new InvalidOperationException("无法启动进程：" + request.FileName);
-        }
-
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-
-        using CancellationTokenRegistration registration = cancellationToken.Register(() =>
-        {
-            try
+            process.OutputDataReceived += (_, e) =>
             {
-                if (!process.HasExited)
+                if (e.Data is not null)
                 {
-                    process.Kill(entireProcessTree: true);
+                    onOutput?.Invoke(e.Data);
                 }
-            }
-            catch (InvalidOperationException)
+            };
+            process.ErrorDataReceived += (_, e) =>
             {
-            }
-            catch (Win32Exception)
-            {
-            }
-        });
-
-        try
-        {
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            process.WaitForExit(); // 等待异步 stdout / stderr 读取回调结束
-            cancellationToken.ThrowIfCancellationRequested();
-            return process.ExitCode;
-        }
-        catch (OperationCanceledException)
-        {
-            try
-            {
-                if (!process.HasExited)
+                if (e.Data is not null)
                 {
-                    process.Kill(entireProcessTree: true);
+                    onError?.Invoke(e.Data);
                 }
-            }
-            catch (InvalidOperationException)
+            };
+            process.Exited += (_, _) => exitSource.TrySetResult(true);
+
+            if (!process.Start())
             {
-            }
-            catch (Win32Exception)
-            {
+                throw new InvalidOperationException("无法启动进程：" + request.FileName);
             }
 
-            throw;
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+
+            if (process.HasExited)
+            {
+                exitSource.TrySetResult(true);
+            }
+
+            using (cancellationToken.Register(() =>
+            {
+                try
+                {
+                    if (!process.HasExited)
+                    {
+                        process.Kill();
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                }
+                catch (Win32Exception)
+                {
+                }
+            }))
+            {
+                await exitSource.Task.ConfigureAwait(false);
+                process.WaitForExit(); // 等待异步 stdout / stderr 读取回调结束
+                cancellationToken.ThrowIfCancellationRequested();
+                return process.ExitCode;
+            }
         }
+    }
+
+    /// <summary>按 Windows 命令行规则给单个参数加引号（等价于 ArgumentList 的行为）。</summary>
+    private static string QuoteArgument(string argument)
+    {
+        if (argument == null)
+        {
+            throw new ArgumentNullException(nameof(argument));
+        }
+
+        if (argument.Length == 0)
+        {
+            return "\"\"";
+        }
+
+        bool needsQuotes = false;
+        foreach (char c in argument)
+        {
+            if (char.IsWhiteSpace(c) || c == '"')
+            {
+                needsQuotes = true;
+                break;
+            }
+        }
+
+        if (!needsQuotes)
+        {
+            return argument;
+        }
+
+        var result = new StringBuilder();
+        result.Append('"');
+        int backslashes = 0;
+
+        foreach (char c in argument)
+        {
+            if (c == '\\')
+            {
+                backslashes++;
+            }
+            else if (c == '"')
+            {
+                result.Append('\\', backslashes * 2 + 1);
+                result.Append('"');
+                backslashes = 0;
+            }
+            else
+            {
+                if (backslashes > 0)
+                {
+                    result.Append('\\', backslashes);
+                    backslashes = 0;
+                }
+
+                result.Append(c);
+            }
+        }
+
+        if (backslashes > 0)
+        {
+            result.Append('\\', backslashes * 2);
+        }
+
+        result.Append('"');
+        return result.ToString();
     }
 }

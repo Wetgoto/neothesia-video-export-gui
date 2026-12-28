@@ -2,12 +2,19 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net48</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <Prefer32Bit>false</Prefer32Bit>
     <RootNamespace>PianoVideoExporter</RootNamespace>
     <AssemblyName>PianoVideoExporter</AssemblyName>
   </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="EmbeddedTools\tools.zip" LogicalName="PianoVideoExporter.EmbeddedTools.tools.zip" />
+    <Reference Include="System.IO.Compression" />
+  </ItemGroup>
 
 </Project>

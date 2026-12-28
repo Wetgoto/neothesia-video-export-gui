@@ -3,8 +3,6 @@ namespace PianoVideoExporter.Export;
 /// <summary>查找 Neothesia CLI、其 FFmpeg DLL 和 ffmpeg.exe。</summary>
 internal static class ToolLocator
 {
-    public const string DefaultNeothesiaDirectory = @"D:\App\neothesia MIDI visible\Export Video";
-    private const string DefaultFfmpegPath = @"D:\App\ffmpeg\bin\ffmpeg.exe";
     private const string RuntimeDll = "avcodec-62.dll";
 
     public static string FindNeothesiaCli(VideoCodec codec, string? toolsDirectory)
@@ -46,7 +44,7 @@ internal static class ToolLocator
         string? pathVariable = Environment.GetEnvironmentVariable("PATH");
         if (!string.IsNullOrEmpty(pathVariable))
         {
-            foreach (string entry in pathVariable.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            foreach (string entry in pathVariable.Split(new[] { Path.PathSeparator }, StringSplitOptions.RemoveEmptyEntries))
             {
                 string directory = entry.Trim().Trim('"');
                 if (directory.Length == 0)
@@ -60,11 +58,6 @@ internal static class ToolLocator
                     return Path.GetFullPath(candidate);
                 }
             }
-        }
-
-        if (File.Exists(DefaultFfmpegPath))
-        {
-            return DefaultFfmpegPath;
         }
 
         throw new FileNotFoundException(
@@ -110,7 +103,7 @@ internal static class ToolLocator
             }
         }
 
-        return string.Join(Path.PathSeparator, directories);
+        return string.Join(Path.PathSeparator.ToString(), directories);
     }
 
     public static List<string> GetCandidateDirectories(string? toolsDirectory)
@@ -120,7 +113,7 @@ internal static class ToolLocator
 
         void Add(string? directory)
         {
-            if (string.IsNullOrWhiteSpace(directory))
+            if (directory == null || string.IsNullOrWhiteSpace(directory))
             {
                 return;
             }
@@ -147,7 +140,6 @@ internal static class ToolLocator
         string baseDirectory = AppContext.BaseDirectory;
         Add(Path.Combine(baseDirectory, "tools"));
         Add(baseDirectory);
-        Add(DefaultNeothesiaDirectory);
 
         DirectoryInfo? current = new DirectoryInfo(baseDirectory);
         for (int depth = 0; depth < 8 && current is not null; depth++, current = current.Parent)

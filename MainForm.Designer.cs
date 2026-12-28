@@ -35,6 +35,7 @@ partial class MainForm
         textBox2 = new TextBox();
         progressBar1 = new ProgressBar();
         linkLabel1 = new LinkLabel();
+        versionLabel = new Label();
         statusStrip1.SuspendLayout();
         SuspendLayout();
         // 
@@ -52,7 +53,7 @@ partial class MainForm
         // resolution
         // 
         resolution.FormattingEnabled = true;
-        resolution.Items.AddRange(new object[] { "800*600", "1280*720", "1920*1080", "2560*1440", "3840*2160", "7680*4320" });
+        resolution.Items.AddRange(new object[] { "1280*720", "1920*1080", "2560*1440", "3840*2160", "7680*4320" });
         resolution.Location = new Point(68, 34);
         resolution.Name = "resolution";
         resolution.Size = new Size(121, 24);
@@ -100,7 +101,7 @@ partial class MainForm
         // toolStripStatusLabel1
         // 
         toolStripStatusLabel1.Name = "toolStripStatusLabel1";
-        toolStripStatusLabel1.Size = new Size(139, 17);
+        toolStripStatusLabel1.Size = new Size(140, 17);
         toolStripStatusLabel1.Text = "toolStripStatusLabel1";
         // 
         // label3
@@ -168,17 +169,27 @@ partial class MainForm
         linkLabel1.AutoSize = true;
         linkLabel1.Location = new Point(337, 140);
         linkLabel1.Name = "linkLabel1";
-        linkLabel1.Size = new Size(55, 16);
+        linkLabel1.Size = new Size(56, 16);
         linkLabel1.TabIndex = 13;
         linkLabel1.TabStop = true;
         linkLabel1.Text = "项目地址";
         linkLabel1.LinkClicked += linkLabel1_LinkClicked;
+        // 
+        // versionLabel
+        // 
+        versionLabel.AutoSize = true;
+        versionLabel.Location = new Point(6, 140);
+        versionLabel.Name = "versionLabel";
+        versionLabel.Size = new Size(52, 16);
+        versionLabel.TabIndex = 14;
+        versionLabel.Text = "版本 0.1";
         // 
         // MainForm
         // 
         AutoScaleDimensions = new SizeF(7F, 16F);
         AutoScaleMode = AutoScaleMode.Font;
         ClientSize = new Size(398, 182);
+        Controls.Add(versionLabel);
         Controls.Add(linkLabel1);
         Controls.Add(progressBar1);
         Controls.Add(button2);
@@ -218,4 +229,5 @@ partial class MainForm
     private TextBox textBox2;
     private ProgressBar progressBar1;
     private LinkLabel linkLabel1;
+    private Label versionLabel;
 }
